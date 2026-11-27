@@ -2,6 +2,7 @@
 
 const OpenAI = require('openai');
 const { createDeepSeekClient, persistentCache, cacheKey } = require('./ai-cost-control');
+const jevShadow = require('./jev-shadow');
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 const OPENAI_API_KEY   = ((process.env.OPENAI_API_KEY || process.env.chatgpt) || '').trim().replace(/^=+/, '') || undefined;
@@ -376,6 +377,8 @@ async function filterEventsWithAI(events) {
             kept++;
           }
         }
+        // Essai Jev en parallèle (aucun effet sur le flux) — cf. jev-shadow.js
+        if (jevShadow.active()) jevShadow.observe(batch, results).catch(e => console.warn('[jev-shadow]', e.message));
         aiProcessed += batch.length;
         console.log(`[ai-filter] batch ${batchNum}: ${kept}/${batch.length} kept`);
         success = true;

@@ -53,6 +53,7 @@ test('concurrent identical translations share a request and retain caller IDs', 
   const sandbox = {
     require(name) {
       if (name === 'openai') return class {};
+      if (name === './jev-shadow') return { active: () => false, observe: async () => {} };
       if (name === './ai-cost-control') return {
         createDeepSeekClient: () => ({ chat: { completions: { create: async () => {
           calls++;

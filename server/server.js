@@ -372,6 +372,14 @@ app.get('/api/admin/ai-samples', requirePublicApiKey, (req, res) => {
   res.set('Content-Type', 'text/html; charset=utf-8').send(samples.html(s));
 });
 
+// Essai Jev (TypeSafe) vs Haiku sur le filtre GDELT (jev-shadow.js)
+app.get('/api/admin/jev-shadow', requirePublicApiKey, (req, res) => {
+  const jev = require('./jev-shadow');
+  const r = jev.report();
+  if (req.query.format === 'json') return res.json(r);
+  res.set('Content-Type', 'text/html; charset=utf-8').send(jev.html(r));
+});
+
 function publicEnvelope(type, data, meta = {}) {
   const list = Array.isArray(data) ? data : null;
   return {
