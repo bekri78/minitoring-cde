@@ -58,7 +58,7 @@ async function byMmsi(mmsi, fetchImpl) {
   if (!row) return null;
   return {
     src: row.image.value.replace(/^http:/, 'https:') + '?width=' + THUMB,
-    title: row.itemLabel ? row.itemLabel.value : '',
+    title: row.itemLabel && !/^Q\d+$/.test(row.itemLabel.value) ? row.itemLabel.value : '',   // sans libellé : Wikidata renvoie l'identifiant
     link: row.article ? row.article.value : (row.item ? row.item.value : ''),
     source: 'wikidata',
   };
@@ -128,7 +128,7 @@ async function resolve(mmsi, name, country, fetchImpl = fetch) {
     let b64 = null;
     if (found) { try { b64 = await toDataUrl(found.src, fetchImpl); } catch (e) { error = 'image : ' + e.message; } }
     const out = b64
-      ? { ok: true, mmsi, b64, src: found.src, title: found.title, link: found.link, source: found.source, flagB64: null, at: Date.now() }
+      ? { ok: true, mmsi, b64, src: found.src, title: found.title || String(name || '').trim(), link: found.link, source: found.source, flagB64: null, at: Date.now() }
       : { ok: false, mmsi, flagB64: await flagDataUrl(country, fetchImpl), at: Date.now() };
     // Erreur réseau ou image illisible (et non simple absence de photo) : pas de cache, on réessaiera
     if (b64 || !error) c.set(mmsi, out);

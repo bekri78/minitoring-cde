@@ -80,3 +80,12 @@ test('erreur réseau : pas mise en cache, réessai au prochain appel ; image tro
   const r = await media.resolve('211000004', '', 'XXX', heavy);
   assert.equal(r.ok, false);
 });
+
+test('Wikidata sans libellé : le nom AIS remplace l\'identifiant Q…', async () => {
+  media._reset();
+  const f = async (url) => url.includes('wikidata')
+    ? json({ results: { bindings: [{ item: { value: 'https://www.wikidata.org/wiki/Q6719921' }, itemLabel: { value: 'Q6719921' }, image: { value: 'https://commons.wikimedia.org/wiki/Special:FilePath/p.jpg' } }] } })
+    : img();
+  const r = await media.resolve('235086758', 'HMS PROTECTOR', 'GBR', f);
+  assert.equal(r.title, 'HMS PROTECTOR');
+});
