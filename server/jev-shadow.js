@@ -12,7 +12,7 @@
  *  - filtre  : 4 questions oui/non (noul) + 1 choix de catégorie ;
  *  - score   : 5 échelles 0-4, combinées dans le code (somme pondérée → 0-100).
  *
- * Activation : TYPESAFE_API_KEY présente et JEV_SHADOW différent de « off ».
+ * Activation : TYPESAFE_API_KEY présente et JEV_SHADOW=on (désactivé par défaut depuis la fin de l'essai).
  * Garde-fous : JEV_SHADOW_MAX_EVENTS (200), JEV_SHADOW_MAX_USD (0,05 $).
  * Pour relancer un essai : changer JEV_SHADOW_RUN (ex. « 2 »).
  * Résultats : GET /api/admin/jev-shadow?key=…  (HTML, ou &format=json).
@@ -264,8 +264,9 @@ function save() {
   try { fs.mkdirSync(path.dirname(stateFile()), { recursive: true }); fs.writeFileSync(stateFile(), JSON.stringify(st)); } catch { /* journal seul */ }
 }
 
+// Essai terminé (27/11) : désactivé par défaut, JEV_SHADOW=on pour relancer une comparaison.
 function active() {
-  if (!key() || String(process.env.JEV_SHADOW || '').toLowerCase() === 'off') return false;
+  if (!key() || String(process.env.JEV_SHADOW || '').toLowerCase() !== 'on') return false;
   const s = load();
   return s.items.length < MAX_EVENTS && s.usd < MAX_USD;
 }
@@ -377,6 +378,6 @@ function html(r) {
 
 module.exports = {
   KEEP_AT, DROP_AT, SCORE_STRETCH,
-  observe, report, html, active, buildState, decide, QUESTIONS, WEIGHTS, MODEL,
+  observe, report, html, active, buildState, decide, callJev, QUESTIONS, WEIGHTS, MODEL,
   _reset: () => { st = null; chain = Promise.resolve(); try { fs.unlinkSync(stateFile()); } catch { /* absent */ } },
 };

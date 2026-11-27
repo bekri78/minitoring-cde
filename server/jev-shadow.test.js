@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs'); const os = require('os'); const path = require('path');
 process.env.CACHE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'jev-shadow-'));
 process.env.TYPESAFE_API_KEY = 'test';
+process.env.JEV_SHADOW = 'on';
 process.env.JEV_SHADOW_MAX_EVENTS = '3';
 const jev = require('./jev-shadow');
 
