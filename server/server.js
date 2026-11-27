@@ -420,6 +420,15 @@ publicRouter.get('/aircraft', (req, res) => {
   }));
 });
 
+// Photo d'un navire en base64 pour la liste SharePoint media-cache (postes sans Internet) — ship-media.js
+publicRouter.get('/ships/photo', async (req, res) => {
+  const mmsi = String(req.query.mmsi || '').trim();
+  if (!/^\d{6,9}$/.test(mmsi)) return res.status(400).json({ ok: false, error: 'mmsi invalide' });
+  const r = await require('./ship-media').resolve(mmsi, String(req.query.name || '').slice(0, 80), String(req.query.country || '').slice(0, 8));
+  const { at, ...out } = r;
+  res.set('Cache-Control', 'public, max-age=86400').json(out);
+});
+
 publicRouter.get('/ships', (req, res) => {
   const c = getShipCache();
   const ships = c.ships || [];

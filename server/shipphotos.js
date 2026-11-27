@@ -35,4 +35,4 @@ async function fetchShipPhoto(mmsi, country) {
   return result;
 }
 
-module.exports = { fetchShipPhoto };
+module.exports = { fetchShipPhoto, ISO3_TO_2 };
