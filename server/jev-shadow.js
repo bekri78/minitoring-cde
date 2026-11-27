@@ -27,7 +27,7 @@ const API_URL = process.env.TYPESAFE_API_URL || 'https://api.typesafe.ai/v1/syst
 const MODEL = process.env.JEV_MODEL || 'jev-1.14.0';
 const MAX_EVENTS = Number(process.env.JEV_SHADOW_MAX_EVENTS || 200);
 const MAX_USD = Number(process.env.JEV_SHADOW_MAX_USD || 0.05);
-const RUN = process.env.JEV_SHADOW_RUN || '1';
+const RUN = process.env.JEV_SHADOW_RUN || '2';   // 2 : réglages validés le 27/11, validation sur événements nouveaux
 const CONCURRENCY = Number(process.env.JEV_SHADOW_CONCURRENCY || 4);
 const PRICE_PER_MTOK = 0.042;                 // $ par million de jetons d'entrée ; sortie gratuite
 // Seuils : 0,3 conseillé par TypeSafe pour « non » ; « oui » abaissé à 0,6 après l'essai du 27/11
@@ -49,7 +49,7 @@ const FILTER_QUESTIONS = {
     },
     criteria: {
       true: {
-        definition: 'Armed conflict, strikes, shelling, military operations or deployments; naval, air or space activity with a military or strategic dimension; terrorism, hostage-taking, bombings; coups; sanctions; diplomatic or geopolitical crises; weapons, nuclear or missile programs; cyberattacks against states or critical infrastructure; espionage, sabotage, assassinations or hybrid operations carried out by or for a foreign state (including agents recruited by a foreign handler); violent unrest with geopolitical impact.',
+        definition: 'Armed conflict, strikes, shelling, military operations or deployments; naval, air or space activity with a military or strategic dimension; terrorism, hostage-taking, bombings; coups; sanctions; diplomatic or geopolitical crises; weapons, nuclear or missile programs; cyberattacks against states or critical infrastructure; espionage, sabotage, assassinations or hybrid operations carried out by or for a foreign state (including agents recruited by a foreign handler); security measures taken by armed forces against foreign-state threats (e.g. banning foreign-made vehicles or equipment from bases); mobilisation, conscription, reserve or veteran call-ups and other defence-readiness measures; purges, reshuffles or instability in the military command of a major power; state pressure on energy producers or markets for geopolitical ends (OPEC membership, oil embargoes, energy sanctions); violent unrest with geopolitical impact.',
         examples: [
           'Russian drones strike the port of Odesa overnight',
           'Houthi missile targets a tanker in the Red Sea',
@@ -57,16 +57,21 @@ const FILTER_QUESTIONS = {
           'Jihadist attack kills soldiers in northern Burkina Faso',
           'EU adopts new sanctions package against Iran',
           'SBU detains woman who poisoned a former border guard on orders of her Russian handler',
+          'Austrian army bans Chinese-made cars from its barracks',
+          'UK writes to 100,000 veterans about a possible recall to the armed forces',
+          'Xi Jinping widens purge of the PLA top brass',
+          'Washington pushes Venezuela and Iraq to leave OPEC',
         ],
       },
       false: {
-        definition: 'Human-interest, local crime, domestic murder or family violence, police blotter, drug busts, accidents, natural disasters unrelated to conflict, sports, entertainment, business, routine politics or elections with no security dimension, labor strikes, health, education.',
+        definition: 'Human-interest, local crime, domestic murder or family violence, police blotter, drug busts, accidents, natural disasters unrelated to conflict, sports, entertainment, business, routine politics or elections with no security dimension, labor strikes, health, education; announcements of future conferences, forums or press releases with no concrete security action.',
         examples: [
           'Grandmother kills her cat after a dispute with neighbours',
           'Striker leads the attack as United bomb Chelsea 4-0',
           'Police seize 2 kg of cocaine in a local raid',
           'Teachers go on strike over pay',
           'New war film tops the box office',
+          'Arctic forum 2027 will focus on regional development and national security',
         ],
       },
     },
@@ -202,10 +207,12 @@ function buildState(e) {
 function decide(answers) {
   const p = n => (answers[n] && typeof answers[n].noul === 'number' ? answers[n].noul : null);
   const rel = p('security_relevant'), real = p('real_event');
+  // keep : fait pertinent ; analysis : sujet pertinent mais analyse / tribune / rétrospective
+  // (gardée avec l'étiquette ANALYSE, décision du 27/11) ; discard ; uncertain : entre les seuils.
   let decision = 'uncertain';
   if (rel != null && real != null) {
-    if (rel < DROP_AT || real < DROP_AT) decision = 'discard';
-    else if (rel >= KEEP_AT && real >= 0.5) decision = 'keep';
+    if (rel < DROP_AT) decision = 'discard';
+    else if (rel >= KEEP_AT) decision = real >= 0.5 ? 'keep' : 'analysis';
   }
   const parts = {};
   let total = 0, weightSum = 0;
@@ -319,15 +326,16 @@ function observe(batch, results, fetchImpl = fetch) {
 // ── Rapport ────────────────────────────────────────────────────────────────
 function report() {
   const s = load();
-  const m = { keep: { keep: 0, discard: 0, uncertain: 0 }, discard: { keep: 0, discard: 0, uncertain: 0 } };
+  const m = { keep: { keep: 0, analysis: 0, discard: 0, uncertain: 0 }, discard: { keep: 0, analysis: 0, discard: 0, uncertain: 0 } };
   const disagreements = [];
   for (const it of s.items) {
     const hk = it.haiku.keep ? 'keep' : 'discard';
     m[hk][it.jev.decision]++;
-    if (it.jev.decision !== hk) disagreements.push(it);
+    const jk = it.jev.decision === 'analysis' ? 'keep' : it.jev.decision;
+    if (jk !== hk) disagreements.push(it);
   }
   const n = s.items.length;
-  const agree = m.keep.keep + m.discard.discard;
+  const agree = m.keep.keep + m.keep.analysis + m.discard.discard;
   const decided = n - m.keep.uncertain - m.discard.uncertain;
   return {
     summary: {
@@ -352,7 +360,7 @@ function html(r) {
     return '<tr><td>' + (it.url ? '<a href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.title) + '</a>' : esc(it.title)) +
       (it.fallbackTitle ? ' <em>(titre générique)</em>' : '') + '<br><small>' + esc(it.domain) + '</small></td>' +
       '<td>' + (it.haiku.keep ? 'garder' : 'écarter') + '<br><small>' + esc(it.haiku.category) + '</small></td>' +
-      '<td>' + ({ keep: 'garder', discard: 'écarter', uncertain: 'à vérifier' }[it.jev.decision]) + '<br><small>' + esc(it.jev.category) + '</small></td>' +
+      '<td>' + ({ keep: 'garder', analysis: 'ANALYSE', discard: 'écarter', uncertain: 'à vérifier' }[it.jev.decision]) + '<br><small>' + esc(it.jev.category) + '</small></td>' +
       '<td><small>pertinence ' + pct(it.jev.p.security_relevant) + '<br>acteur armé/étatique ' + pct(it.jev.p.armed_or_state_actor) +
       '<br>fait réel ' + pct(it.jev.p.real_event) + '<br>portée internationale ' + pct(it.jev.p.international_scope) + '</small></td>' +
       '<td><b>' + (it.jev.score == null ? '–' : it.jev.score) + '</b><br><small>' + parts + '</small></td></tr>';
@@ -362,8 +370,8 @@ function html(r) {
     '<h2>Essai Jev ' + esc(s.model) + ' vs Haiku — ' + s.events + ' événements</h2>' +
     '<p>Accord sur les cas tranchés : <b>' + (s.agreementOnDecided ?? '–') + ' %</b> · à vérifier : ' + (s.uncertainPct ?? '–') + ' % · erreurs : ' + s.errors +
     ' · coût : ' + s.usd + ' $ (' + s.inputTokens + ' jetons) · ' + (s.avgMs ?? '–') + ' ms/événement</p>' +
-    '<p>Haiku garder → Jev garder ' + s.matrix.keep.keep + ' / écarter ' + s.matrix.keep.discard + ' / à vérifier ' + s.matrix.keep.uncertain +
-    ' · Haiku écarter → Jev garder ' + s.matrix.discard.keep + ' / écarter ' + s.matrix.discard.discard + ' / à vérifier ' + s.matrix.discard.uncertain + '</p>' +
+    '<p>Haiku garder → Jev garder ' + s.matrix.keep.keep + ' / analyse ' + s.matrix.keep.analysis + ' / écarter ' + s.matrix.keep.discard + ' / à vérifier ' + s.matrix.keep.uncertain +
+    ' · Haiku écarter → Jev garder ' + s.matrix.discard.keep + ' / analyse ' + s.matrix.discard.analysis + ' / écarter ' + s.matrix.discard.discard + ' / à vérifier ' + s.matrix.discard.uncertain + '</p>' +
     '<h3>Désaccords (' + r.disagreements.length + ')</h3><table><tr><th>Événement</th><th>Haiku</th><th>Jev</th><th>Probabilités Jev</th><th>Score Jev</th></tr>' + rows + '</table>';
 }
 

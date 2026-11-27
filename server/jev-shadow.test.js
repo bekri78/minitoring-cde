@@ -50,8 +50,8 @@ test('comparaison, désaccords, plafond et absence de doublons', async () => {
   await jev.observe(batch, haiku, f);               // second lot identique : ignoré
   const r = jev.report();
   assert.equal(r.summary.events, 3);
-  assert.deepEqual(r.summary.matrix.keep, { keep: 1, discard: 1, uncertain: 0 });
-  assert.deepEqual(r.summary.matrix.discard, { keep: 0, discard: 0, uncertain: 1 });
+  assert.deepEqual(r.summary.matrix.keep, { keep: 1, analysis: 0, discard: 1, uncertain: 0 });
+  assert.deepEqual(r.summary.matrix.discard, { keep: 0, analysis: 0, discard: 0, uncertain: 1 });
   assert.equal(r.disagreements.length, 2);
   assert.equal(r.summary.inputTokens, 3000);
   const odesa = r.items.find(i => i.id === '1');
@@ -81,4 +81,17 @@ test('espionnage / opérations hybrides : présents dans la définition et les e
   assert.ok(/espionage, sabotage/.test(t.definition));
   assert.ok(t.examples.some(x => /Russian handler/.test(x)));
   assert.equal(Object.values(jev.WEIGHTS).reduce((x, y) => x + y, 0).toFixed(2), '1.00');
+});
+
+test('analyses et tribunes : étiquette ANALYSE au lieu d\'écarter', () => {
+  const a = (rel, real) => ({ security_relevant: { noul: rel }, real_event: { noul: real } });
+  assert.equal(jev.decide(a(0.86, 0.11)).decision, 'analysis');   // « leçons des attentats de Mumbai »
+  assert.equal(jev.decide(a(0.26, 0.11)).decision, 'discard');    // « la recette de Bukele ne marche pas »
+  assert.equal(jev.decide(a(0.55, 0.20)).decision, 'uncertain');
+});
+
+test('décisions du 27/11 intégrées aux exemples', () => {
+  const c = jev.QUESTIONS.security_relevant.criteria;
+  for (const k of ['Chinese-made cars', '100,000 veterans', 'PLA top brass', 'OPEC']) assert.ok(c.true.examples.some(x => x.includes(k)), k);
+  assert.ok(c.false.examples.some(x => /Arctic forum/.test(x)));
 });
