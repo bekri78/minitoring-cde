@@ -9,11 +9,11 @@
  *
  * Champ ajouté à l'événement (compact, car il part dans l'instantané SharePoint) :
  *   e.jev = {
- *     v: 1, score: 0-100, raw: score brut,
+ *     v: 2, score: 0-100, raw: score brut,
  *     d: 'keep' | 'analysis' | 'uncertain' | 'discard',   // avis de Jev (indicatif)
  *     cat: catégorie Jev,
  *     p: [pertinence, acteur armé/étatique, fait réel, portée internationale],  // 0-1
- *     c: [[niveau 0-4, points, confiance 0-1] × 5]   // ordre : CRITERIA
+ *     c: [[niveau 0-4, points, confiance 0-1] × 10]  // ordre : CRITERIA (v: 2)
  *   }
  *   e.analysis = true  si Jev y voit une analyse / tribune plutôt qu'un fait.
  *
@@ -27,7 +27,9 @@ const path = require('path');
 const jev = require('./jev-shadow');
 const { persistentCache } = require('./ai-cost-control');
 
-const CRITERIA = ['military_intensity', 'casualties', 'escalation', 'strategic_sensitivity', 'international_involvement'];
+// Ordre de e.jev.c (v: 2). Ne pas réordonner : le front (ogma-jev.js) lit par position.
+const CRITERIA = ['military_intensity', 'casualties', 'weapons', 'targets', 'escalation', 'novelty', 'extent',
+  'strategic_sensitivity', 'international_involvement', 'french_european_interests'];
 const P_KEYS = ['security_relevant', 'armed_or_state_actor', 'real_event', 'international_scope'];
 const MAX_PER_RUN = Number(process.env.JEV_MAX_PER_RUN || 400);
 const DAILY_USD = Number(process.env.JEV_DAILY_USD || 0.25);
@@ -35,7 +37,7 @@ const CONCURRENCY = Number(process.env.JEV_CONCURRENCY || 4);
 const PRICE_PER_MTOK = 0.042;
 
 let cache = null;
-const getCache = () => (cache = cache || persistentCache('jev-score-v1', { ttl: 3 * 86400000, max: 20000 }));
+const getCache = () => (cache = cache || persistentCache('jev-score-v2', { ttl: 3 * 86400000, max: 20000 }));
 
 // ── Budget journalier (persistant sur le volume) ──
 const spendFile = () => path.join(process.env.CACHE_DIR || '/data', 'jev-spend.json');
@@ -61,7 +63,7 @@ const r2 = v => (typeof v === 'number' ? Math.round(v * 100) / 100 : null);
 // Réponse Jev → champ compact
 function compact(decided, model) {
   return {
-    v: 1,
+    v: 2,
     m: model || jev.MODEL,
     score: decided.score,
     raw: decided.scoreRaw,

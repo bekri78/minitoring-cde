@@ -27,14 +27,14 @@ test('ajoute un champ jev compact, puis sert le cache sans rappeler Jev', async 
   await scoring.attach(evs, fakeFetch(calls));
   assert.equal(calls.length, 2);
   const j = evs[0].jev;
-  assert.equal(j.v, 1);
+  assert.equal(j.v, 2);
   assert.equal(j.raw, 50);
   assert.equal(j.score, 75);               // ×1,5
   assert.equal(j.d, 'keep');
   assert.equal(j.p.length, 4);
-  assert.equal(j.c.length, 5);
-  assert.deepEqual(j.c[0], [2, 15, 0.6]);
-  assert.ok(JSON.stringify(j).length < 260, 'reste léger pour l\'instantané SharePoint');
+  assert.equal(j.c.length, 10);
+  assert.deepEqual(j.c[0], [2, 7, 0.6]);
+  assert.ok(JSON.stringify(j).length < 420, 'reste léger pour l\'instantané SharePoint');
   const again = [{ id: 'a', title: 'x' }];
   await scoring.attach(again, fakeFetch(calls));
   assert.equal(calls.length, 2, 'cache');

@@ -27,7 +27,7 @@ const API_URL = process.env.TYPESAFE_API_URL || 'https://api.typesafe.ai/v1/syst
 const MODEL = process.env.JEV_MODEL || 'jev-1.14.0';
 const MAX_EVENTS = Number(process.env.JEV_SHADOW_MAX_EVENTS || 200);
 const MAX_USD = Number(process.env.JEV_SHADOW_MAX_USD || 0.05);
-const RUN = process.env.JEV_SHADOW_RUN || '2';   // 2 : réglages validés le 27/11, validation sur événements nouveaux
+const RUN = process.env.JEV_SHADOW_RUN || '3';   // 2 : réglages validés le 27/11, validation sur événements nouveaux
 const CONCURRENCY = Number(process.env.JEV_SHADOW_CONCURRENCY || 4);
 const PRICE_PER_MTOK = 0.042;                 // $ par million de jetons d'entrée ; sortie gratuite
 // Seuils : 0,3 conseillé par TypeSafe pour « non » ; « oui » abaissé à 0,6 après l'essai du 27/11
@@ -176,12 +176,78 @@ const SCORE_QUESTIONS = {
 };
 
 // Poids du score composite (somme = 1). Réglables sans toucher aux questions.
+
+// v2 (27/11, demande des analystes : 5 critères trop légers) — 5 critères de plus.
+Object.assign(SCORE_QUESTIONS, {
+  weapons: {
+    type: 'score',
+    instructions: 'What is the most significant type of weapon or means used or explicitly threatened in this event?',
+    criteria: [
+      'None: no weapon involved',
+      'Small arms, knives, crude devices, riots',
+      'Artillery, rockets, mortars, armoured vehicles, short-range drones',
+      'Ballistic or cruise missiles, long-range strike drones, warships or combat aircraft firing',
+      'Nuclear, chemical, biological or radiological means, or hypersonic weapons',
+    ],
+  },
+  targets: {
+    type: 'score',
+    instructions: 'What kind of target is hit or directly threatened?',
+    criteria: [
+      'No target',
+      'Isolated individuals or minor property',
+      'Military position, base, vessel or aircraft',
+      'Critical infrastructure: energy, ports, shipping, communications, government sites',
+      'Civilian population at large, or national leadership',
+    ],
+  },
+  novelty: {
+    type: 'score',
+    instructions: 'How new is this event compared with the known situation (a break in the pattern versus routine continuation)?',
+    criteria: [
+      'Routine: recurring statement or ongoing situation with nothing new',
+      'Continuation of a known trend',
+      'Notable development within a known crisis',
+      'First occurrence: new actor, new area, new weapon or new type of action',
+      'Strategic break: a situation changes in nature (war starts, ceasefire collapses, alliance shift)',
+    ],
+  },
+  extent: {
+    type: 'score',
+    instructions: 'What is the geographic and temporal extent of the event?',
+    criteria: [
+      'Single point, one-off',
+      'One town or area',
+      'Several areas of one region, or lasting several days',
+      'Several regions or a whole front',
+      'Several countries or theatres at once',
+    ],
+  },
+  french_european_interests: {
+    type: 'score',
+    instructions: 'How directly are French or European interests affected (French or European forces, nationals, allies, bases, trade routes, energy supply)?',
+    criteria: [
+      'Not affected',
+      'Indirect or distant link',
+      'European or NATO partners concerned, or European trade routes or energy affected',
+      'French nationals, French companies or French partners directly affected',
+      'French or European armed forces, bases or territory directly involved or targeted',
+    ],
+  },
+});
+
+// Poids v2 (somme = 1). Recalés après l'essai n° 3 (10 critères).
 const WEIGHTS = {
-  military_intensity: 0.30,
-  casualties: 0.15,
-  escalation: 0.20,
-  strategic_sensitivity: 0.20,
-  international_involvement: 0.15,
+  military_intensity: 0.14,
+  casualties: 0.12,
+  weapons: 0.08,
+  targets: 0.08,
+  escalation: 0.14,
+  novelty: 0.10,
+  extent: 0.06,
+  strategic_sensitivity: 0.12,
+  international_involvement: 0.08,
+  french_european_interests: 0.08,
 };
 
 const QUESTIONS = { ...FILTER_QUESTIONS, ...SCORE_QUESTIONS };
