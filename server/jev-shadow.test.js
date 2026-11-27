@@ -55,7 +55,8 @@ test('comparaison, désaccords, plafond et absence de doublons', async () => {
   assert.equal(r.disagreements.length, 2);
   assert.equal(r.summary.inputTokens, 3000);
   const odesa = r.items.find(i => i.id === '1');
-  assert.equal(odesa.jev.score, 95);
+  assert.equal(odesa.jev.scoreRaw, 95);
+  assert.equal(odesa.jev.score, 100);          // recalé ×1,5, plafonné
   assert.equal(odesa.jev.parts.military_intensity.points, 28);
   assert.equal(jev.active(), false);
   assert.ok(jev.html(r).includes('Grandmother kills her cat'));
@@ -66,4 +67,18 @@ test('erreur API : comptée, sans planter', async () => {
   const bad = async () => ({ ok: false, status: 401, text: async () => 'unauthorized' });
   await jev.observe([{ id: 9, title: 'x' }], [{ id: 9, keep: true }], bad);
   assert.equal(jev.report().summary.errors, 1);
+});
+
+test('seuils après essai : garder dès 0,6, à vérifier entre 0,3 et 0,6', () => {
+  const a = rel => ({ security_relevant: { noul: rel }, real_event: { noul: 0.9 } });
+  assert.equal(jev.decide(a(0.62)).decision, 'keep');
+  assert.equal(jev.decide(a(0.55)).decision, 'uncertain');
+  assert.equal(jev.decide(a(0.25)).decision, 'discard');
+});
+
+test('espionnage / opérations hybrides : présents dans la définition et les exemples', () => {
+  const t = jev.QUESTIONS.security_relevant.criteria.true;
+  assert.ok(/espionage, sabotage/.test(t.definition));
+  assert.ok(t.examples.some(x => /Russian handler/.test(x)));
+  assert.equal(Object.values(jev.WEIGHTS).reduce((x, y) => x + y, 0).toFixed(2), '1.00');
 });

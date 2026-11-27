@@ -30,7 +30,11 @@ const MAX_USD = Number(process.env.JEV_SHADOW_MAX_USD || 0.05);
 const RUN = process.env.JEV_SHADOW_RUN || '1';
 const CONCURRENCY = Number(process.env.JEV_SHADOW_CONCURRENCY || 4);
 const PRICE_PER_MTOK = 0.042;                 // $ par million de jetons d'entrée ; sortie gratuite
-const KEEP_AT = 0.7, DROP_AT = 0.3;           // seuils de départ conseillés par TypeSafe
+// Seuils : 0,3 conseillé par TypeSafe pour « non » ; « oui » abaissé à 0,6 après l'essai du 27/11
+// (0,7 laissait en « à vérifier » des cas évidents : drone au Koweït, arrestation Jaish-e-Mohammad…)
+const KEEP_AT = Number(process.env.JEV_KEEP_AT || 0.6), DROP_AT = Number(process.env.JEV_DROP_AT || 0.3);
+// Le score brut plafonne vers 60/100 (critère « victimes » rarement > 0) : affichage recalé ×1,5, plafonné à 100.
+const SCORE_STRETCH = Number(process.env.JEV_SCORE_STRETCH || 1.5);
 
 const key = () => (process.env.TYPESAFE_API_KEY || '').trim();
 const stateFile = () => path.join(process.env.CACHE_DIR || '/data', 'jev-shadow.json');
@@ -45,13 +49,14 @@ const FILTER_QUESTIONS = {
     },
     criteria: {
       true: {
-        definition: 'Armed conflict, strikes, shelling, military operations or deployments; naval, air or space activity with a military or strategic dimension; terrorism, hostage-taking, bombings; coups; sanctions; diplomatic or geopolitical crises; weapons, nuclear or missile programs; cyberattacks against states or critical infrastructure; violent unrest with geopolitical impact.',
+        definition: 'Armed conflict, strikes, shelling, military operations or deployments; naval, air or space activity with a military or strategic dimension; terrorism, hostage-taking, bombings; coups; sanctions; diplomatic or geopolitical crises; weapons, nuclear or missile programs; cyberattacks against states or critical infrastructure; espionage, sabotage, assassinations or hybrid operations carried out by or for a foreign state (including agents recruited by a foreign handler); violent unrest with geopolitical impact.',
         examples: [
           'Russian drones strike the port of Odesa overnight',
           'Houthi missile targets a tanker in the Red Sea',
           'Chinese warships enter Taiwan contiguous zone',
           'Jihadist attack kills soldiers in northern Burkina Faso',
           'EU adopts new sanctions package against Iran',
+          'SBU detains woman who poisoned a former border guard on orders of her Russian handler',
         ],
       },
       false: {
@@ -168,9 +173,9 @@ const SCORE_QUESTIONS = {
 // Poids du score composite (somme = 1). Réglables sans toucher aux questions.
 const WEIGHTS = {
   military_intensity: 0.30,
-  casualties: 0.20,
+  casualties: 0.15,
   escalation: 0.20,
-  strategic_sensitivity: 0.15,
+  strategic_sensitivity: 0.20,
   international_involvement: 0.15,
 };
 
@@ -222,7 +227,8 @@ function decide(answers) {
     },
     category: cat.choice || null,
     categoryConfidence: cat.confidence ?? null,
-    score: weightSum ? Math.round((total / weightSum) * 100) : null,
+    scoreRaw: weightSum ? Math.round((total / weightSum) * 100) : null,
+    score: weightSum ? Math.min(100, Math.round((total / weightSum) * 100 * SCORE_STRETCH)) : null,
     parts,
   };
 }
@@ -362,6 +368,7 @@ function html(r) {
 }
 
 module.exports = {
+  KEEP_AT, DROP_AT, SCORE_STRETCH,
   observe, report, html, active, buildState, decide, QUESTIONS, WEIGHTS, MODEL,
   _reset: () => { st = null; chain = Promise.resolve(); try { fs.unlinkSync(stateFile()); } catch { /* absent */ } },
 };
