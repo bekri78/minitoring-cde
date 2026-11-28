@@ -59,7 +59,7 @@ test('erreur Jev ou plafond journalier : flux intact, sans champ jev', async () 
   const calls = [];
   const many = Array.from({ length: 12 }, (_, i) => ({ id: 'm' + i, title: 't' }));
   await scoring.attach(many, fakeFetch(calls, { tokens: 3e6 }));   // 0,126 $ par appel
-  assert.ok(calls.length < 12, 'arrêt au plafond de 0,25 $/jour');
+  assert.ok(calls.length < 12, 'arrêt au plafond journalier');
 });
 
 test('désactivable : JEV_SCORING=off', async () => {

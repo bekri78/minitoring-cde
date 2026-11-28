@@ -19,7 +19,7 @@
  *
  * Sans clé TYPESAFE_API_KEY, ou JEV_SCORING=off, ou en cas d'erreur : les
  * événements passent sans champ jev (aucun blocage du flux).
- * Garde-fous : cache 3 jours par id, JEV_MAX_PER_RUN (400), JEV_DAILY_USD (0,25 $/jour).
+ * Garde-fous : cache 3 jours par id, JEV_MAX_PER_RUN (400), JEV_DAILY_USD (0,40 $/jour).
  */
 
 const fs = require('fs');
@@ -32,7 +32,7 @@ const CRITERIA = ['military_intensity', 'casualties', 'weapons', 'targets', 'esc
   'strategic_sensitivity', 'international_involvement', 'french_european_interests'];
 const P_KEYS = ['security_relevant', 'armed_or_state_actor', 'real_event', 'international_scope'];
 const MAX_PER_RUN = Number(process.env.JEV_MAX_PER_RUN || 400);
-const DAILY_USD = Number(process.env.JEV_DAILY_USD || 0.25);
+const DAILY_USD = Number(process.env.JEV_DAILY_USD || 0.40);   // GDELT + Google News, 10 critères : ≈ 0,15-0,25 $/jour attendus
 const CONCURRENCY = Number(process.env.JEV_CONCURRENCY || 4);
 const PRICE_PER_MTOK = 0.042;
 

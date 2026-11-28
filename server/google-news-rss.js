@@ -1447,8 +1447,9 @@ async function fetchGoogleNewsEvents() {
       return t && t > cutoff;
     });
     const merged = [...newEvents, ...existing].slice(0, MAX_EVENTS);
-    // Score expliqué Jev (jev-scoring.js) : nouveaux articles et anciens pas encore notés
-    await require('./jev-scoring').attach(merged);
+    // Score expliqué Jev (jev-scoring.js) : articles affichés sur la carte (mêmes critères
+    // que getNewsEventsForMap), nouveaux et anciens pas encore notés
+    await require('./jev-scoring').attach(merged.filter(e => e.latitude && e.longitude && e.confidence >= 30));
     cache.events     = merged;
     cache.lastUpdate = new Date().toISOString();
     saveToDisk();
@@ -1521,6 +1522,8 @@ function getNewsEventsForMap() {
       icon:        e.domainConfig?.icon  || '📰',
       label:       e.domainConfig?.label || 'NEWS',
       dataSource:  'google-news',
+      jev:         e.jev,        // score expliqué Jev (jev-scoring.js)
+      analysis:    e.analysis,
     }));
 }
 
