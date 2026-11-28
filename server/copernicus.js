@@ -128,6 +128,9 @@ function extractDetail(r) {
   const order = IMPACTS.map(x => x[1]);
   const impactList = Object.values(impacts)
     .map(i => ({ label: i.label, unit: i.unit, value: Math.round(Object.values(i.byAoi).reduce((a, b) => a + b, 0) * 10) / 10 }))
+    // Libellés précisés selon l'unité (surface bâtie en ha, réseaux en km)
+    .map(i => (i.label === 'Bâtiments touchés' && i.unit === 'ha' ? { ...i, label: 'Zones bâties touchées' }
+      : i.label === 'Équipements et réseaux touchés' && i.unit === 'km' ? { ...i, label: 'Réseaux touchés (longueur)' } : i))
     .sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label)).slice(0, 6);
   return {
     reason: String(r.reason || '').slice(0, 1500),
