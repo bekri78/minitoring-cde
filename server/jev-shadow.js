@@ -236,18 +236,20 @@ Object.assign(SCORE_QUESTIONS, {
   },
 });
 
-// Poids v2 (somme = 1). Recalés après l'essai n° 3 (10 critères).
+// Poids v2, recalés après l'essai n° 3 (128 événements, nuit du 27 au 28/11) : armement
+// corrélé à l'intensité militaire (0,71) et ampleur peu sûre (confiance moyenne 0,34) → allégés ;
+// rupture, zone et intérêts français/européens renforcés. Somme = 1.
 const WEIGHTS = {
-  military_intensity: 0.14,
+  military_intensity: 0.13,
   casualties: 0.12,
-  weapons: 0.08,
+  weapons: 0.06,
   targets: 0.08,
   escalation: 0.14,
-  novelty: 0.10,
-  extent: 0.06,
-  strategic_sensitivity: 0.12,
-  international_involvement: 0.08,
-  french_european_interests: 0.08,
+  novelty: 0.12,
+  extent: 0.04,
+  strategic_sensitivity: 0.13,
+  international_involvement: 0.09,
+  french_european_interests: 0.09,
 };
 
 const QUESTIONS = { ...FILTER_QUESTIONS, ...SCORE_QUESTIONS };

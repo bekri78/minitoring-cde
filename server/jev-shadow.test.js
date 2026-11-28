@@ -58,7 +58,7 @@ test('comparaison, désaccords, plafond et absence de doublons', async () => {
   const odesa = r.items.find(i => i.id === '1');
   assert.equal(odesa.jev.scoreRaw, 95);
   assert.equal(odesa.jev.score, 100);          // recalé ×1,5, plafonné
-  assert.equal(odesa.jev.parts.military_intensity.points, 13);
+  assert.equal(odesa.jev.parts.military_intensity.points, 12);
   assert.equal(jev.active(), false);
   assert.ok(jev.html(r).includes('Grandmother kills her cat'));
 });
