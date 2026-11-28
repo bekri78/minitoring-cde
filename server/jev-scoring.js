@@ -151,7 +151,8 @@ function noteDropped(e, flow) {
 function isNoise(e) {
   if (String(process.env.JEV_DROP || '').toLowerCase() === 'off') return false;
   if (!e || !e.jev || e.jev.d !== 'discard') return false;
-  if (String(e.id || '').startsWith('gnews-') && e.domain === 'space') return false;
+  // Thème spatial de Google News (« spatial ») : calque Spatial d'OGMA, jamais retiré
+  if (String(e.id || '').startsWith('gnews-') && (e.domain === 'spatial' || e.domain === 'space')) return false;
   return true;
 }
 /** Retire le bruit d'une liste (ne modifie pas la liste d'origine) ; flow = 'gdelt' | 'news'. */
