@@ -1447,6 +1447,8 @@ async function fetchGoogleNewsEvents() {
       return t && t > cutoff;
     });
     const merged = [...newEvents, ...existing].slice(0, MAX_EVENTS);
+    // Score expliqué Jev (jev-scoring.js) : nouveaux articles et anciens pas encore notés
+    await require('./jev-scoring').attach(merged);
     cache.events     = merged;
     cache.lastUpdate = new Date().toISOString();
     saveToDisk();

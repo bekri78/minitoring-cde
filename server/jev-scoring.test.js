@@ -70,3 +70,12 @@ test('désactivable : JEV_SCORING=off', async () => {
   delete process.env.JEV_SCORING;
   assert.equal(calls.length, 0);
 });
+
+test('articles Google News : état adapté (source, lieu, thème), même champ jev', async () => {
+  scoring._reset();
+  const calls = [];
+  const e = [{ id: 'gnews-naval-1795000000000-3', title: 'Chinese carrier group enters Philippine Sea', source: 'Reuters', domain: 'naval', location: 'Philippine Sea', eventType: 'deployment', url: 'https://x' }];
+  await scoring.attach(e, fakeFetch(calls));
+  assert.deepEqual(calls[0].state, { title: 'Chinese carrier group enters Philippine Sea', source: 'Reuters', url: 'https://x', location: 'Philippine Sea', news_topic: 'naval', event_type: 'deployment' });
+  assert.equal(e[0].jev.v, 2);
+});

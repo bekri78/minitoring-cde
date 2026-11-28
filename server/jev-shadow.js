@@ -256,6 +256,13 @@ const QUESTIONS = { ...FILTER_QUESTIONS, ...SCORE_QUESTIONS };
 
 // ── Contenu soumis (state) : uniquement les données GDELT, pas la sortie de Haiku ──
 function buildState(e) {
+  // Article Google News (google-news-rss.js) : « domain » y désigne le thème, pas le site
+  if (String(e.id || '').startsWith('gnews-')) {
+    const st = { title: e.title || '', source: e.source || null, url: e.url || null, location: e.location || null,
+      news_topic: e.domain || null, event_type: e.eventType || null };
+    Object.keys(st).forEach(k => { if (st[k] == null) delete st[k]; });
+    return st;
+  }
   const st = {
     title: e.originalTitle || e.title || '',
     source_domain: e.domain || null,
