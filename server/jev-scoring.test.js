@@ -79,3 +79,19 @@ test('articles Google News : état adapté (source, lieu, thème), même champ j
   assert.deepEqual(calls[0].state, { title: 'Chinese carrier group enters Philippine Sea', source: 'Reuters', url: 'https://x', location: 'Philippine Sea', news_topic: 'naval', event_type: 'deployment' });
   assert.equal(e[0].jev.v, 2);
 });
+
+test('retrait du bruit : « discard » retiré et listé ; spatial, à vérifier et non notés gardés', () => {
+  scoring._reset();
+  const mk = (id, d, extra) => Object.assign({ id, title: 't' + id, jev: { v: 2, d, p: [0.1, 0, 0, 0], score: 10, c: [] } }, extra || {});
+  const evs = [mk('g1', 'discard'), mk('g2', 'uncertain'), mk('g3', 'keep'), { id: 'g4', title: 'sans score' },
+    mk('gnews-space-1-1', 'discard', { domain: 'space' }), mk('gnews-military-1-2', 'discard', { domain: 'military' })];
+  const out = scoring.dropNoise(evs, 'news');
+  assert.deepEqual(out.map(e => e.id), ['g2', 'g3', 'g4', 'gnews-space-1-1']);
+  scoring.dropNoise(evs, 'news');   // relu : pas de doublon dans la liste de contrôle
+  const day = Object.keys(scoring.droppedReport())[0];
+  assert.equal(scoring.droppedReport()[day].length, 2);
+  assert.ok(scoring.droppedHtml(scoring.droppedReport()).includes('tg1'));
+  process.env.JEV_DROP = 'off';
+  assert.equal(scoring.dropNoise(evs, 'news').length, 6);
+  delete process.env.JEV_DROP;
+});

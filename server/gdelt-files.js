@@ -1680,7 +1680,7 @@ async function fetchTodayEvents(options = {}) {
     logCalibration(state.snapshot || [], selected);
     const withOrig = selected.map(e => ({ ...e, _origCountryCode: e.countryCode }));
     const filtered = await filterEventsWithAI(withOrig);
-    return jevScoring.attach(await fixGeoAfterAiCorrection(filtered));
+    return jevScoring.dropNoise(await jevScoring.attach(await fixGeoAfterAiCorrection(filtered)), 'gdelt');
   }
 
   const firstTs = toProcess[0]?.ts || toProcessTranslation[0]?.ts;
@@ -1733,7 +1733,7 @@ async function fetchTodayEvents(options = {}) {
   logCalibration(snapshot, selected);
   const withOrig = selected.map(e => ({ ...e, _origCountryCode: e.countryCode }));
   const filtered = await filterEventsWithAI(withOrig);
-  return jevScoring.attach(await fixGeoAfterAiCorrection(filtered));
+  return jevScoring.dropNoise(await jevScoring.attach(await fixGeoAfterAiCorrection(filtered)), 'gdelt');
 }
 
 function isCameoFallbackTitle(title) {

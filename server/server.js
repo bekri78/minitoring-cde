@@ -372,6 +372,14 @@ app.get('/api/admin/ai-samples', requirePublicApiKey, (req, res) => {
   res.set('Content-Type', 'text/html; charset=utf-8').send(samples.html(s));
 });
 
+// Contrôle du retrait du bruit par Jev (jev-scoring.js) : 3 derniers jours
+app.get('/api/admin/jev-dropped', requirePublicApiKey, (req, res) => {
+  const j = require('./jev-scoring');
+  const d = j.droppedReport();
+  if (req.query.format === 'json') return res.json(d);
+  res.set('Content-Type', 'text/html; charset=utf-8').send(j.droppedHtml(d));
+});
+
 // Essai Jev (TypeSafe) vs Haiku sur le filtre GDELT (jev-shadow.js)
 app.get('/api/admin/jev-shadow', requirePublicApiKey, (req, res) => {
   const jev = require('./jev-shadow');

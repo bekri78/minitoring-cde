@@ -1502,8 +1502,9 @@ function isStale() {
 }
 
 function getNewsEventsForMap() {
-  return cache.events
-    .filter(e => e.latitude && e.longitude && e.confidence >= 30)
+  // Bruit repéré par Jev (hors périmètre) : gardé en cache (pas de nouvelle notation), retiré de la carte
+  return require('./jev-scoring').dropNoise(cache.events
+    .filter(e => e.latitude && e.longitude && e.confidence >= 30), 'news')
     .map(e => ({
       id:          e.id,
       title:       e.title,

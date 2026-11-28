@@ -49,7 +49,7 @@ const FILTER_QUESTIONS = {
     },
     criteria: {
       true: {
-        definition: 'Armed conflict, strikes, shelling, military operations or deployments; naval, air or space activity with a military or strategic dimension; terrorism, hostage-taking, bombings; coups; sanctions; diplomatic or geopolitical crises; weapons, nuclear or missile programs; cyberattacks against states or critical infrastructure; espionage, sabotage, assassinations or hybrid operations carried out by or for a foreign state (including agents recruited by a foreign handler); security measures taken by armed forces against foreign-state threats (e.g. banning foreign-made vehicles or equipment from bases); mobilisation, conscription, reserve or veteran call-ups and other defence-readiness measures; purges, reshuffles or instability in the military command of a major power; state pressure on energy producers or markets for geopolitical ends (OPEC membership, oil embargoes, energy sanctions); violent unrest with geopolitical impact.',
+        definition: 'Armed conflict, strikes, shelling, military operations or deployments; naval, air or space activity with a military or strategic dimension; terrorism, hostage-taking, bombings; coups; sanctions; diplomatic or geopolitical crises; weapons, nuclear or missile programs; cyberattacks against states or critical infrastructure; espionage, sabotage, assassinations or hybrid operations carried out by or for a foreign state (including agents recruited by a foreign handler); security measures taken by armed forces against foreign-state threats (e.g. banning foreign-made vehicles or equipment from bases); mobilisation, conscription, reserve or veteran call-ups and other defence-readiness measures; purges, reshuffles or instability in the military command of a major power; state pressure on energy producers or markets for geopolitical ends (OPEC membership, oil embargoes, energy sanctions); violent unrest with geopolitical impact, including violent clashes between protesters and security forces in a NATO, EU or allied country.',
         examples: [
           'Russian drones strike the port of Odesa overnight',
           'Houthi missile targets a tanker in the Red Sea',
@@ -61,6 +61,7 @@ const FILTER_QUESTIONS = {
           'UK writes to 100,000 veterans about a possible recall to the armed forces',
           'Xi Jinping widens purge of the PLA top brass',
           'Washington pushes Venezuela and Iraq to leave OPEC',
+          'Police and protesters clash in Tirana as crowds demand the prime minister\'s resignation',
         ],
       },
       false: {

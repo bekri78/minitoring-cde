@@ -37,7 +37,7 @@ const CONCURRENCY = Number(process.env.JEV_CONCURRENCY || 4);
 const PRICE_PER_MTOK = 0.042;
 
 let cache = null;
-const getCache = () => (cache = cache || persistentCache('jev-score-v2', { ttl: 3 * 86400000, max: 20000 }));
+const getCache = () => (cache = cache || persistentCache('jev-score-v3', { ttl: 3 * 86400000, max: 20000 }));
 
 // ── Budget journalier (persistant sur le volume) ──
 const spendFile = () => path.join(process.env.CACHE_DIR || '/data', 'jev-spend.json');
@@ -122,7 +122,60 @@ async function attach(events, fetchImpl = fetch) {
   return events;
 }
 
+// ── Retrait du bruit (décision du 28/11) ─────────────────────────────────────
+// Retiré : avis Jev « discard » (pertinence < 0,3). Jamais retiré : sans score Jev
+// (panne, plafond), « à vérifier », analyses, et les articles du thème spatial (calque
+// Spatial d'OGMA). JEV_DROP=off désactive. Chaque retrait est listé pour contrôle
+// (3 derniers jours) : GET /api/admin/jev-dropped.
+const droppedFile = () => path.join(process.env.CACHE_DIR || '/data', 'jev-dropped.json');
+let dropped = null;
+function getDropped() {
+  if (!dropped) { try { dropped = JSON.parse(fs.readFileSync(droppedFile(), 'utf8')); } catch { dropped = {}; } }
+  const keep = new Set([0, 1, 2].map(d => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10)));
+  Object.keys(dropped).forEach(d => { if (!keep.has(d)) delete dropped[d]; });
+  return dropped;
+}
+let dropTimer = null;
+function noteDropped(e, flow) {
+  const day = utcDay(), d = getDropped();
+  const list = (d[day] = d[day] || []);
+  const id = String(e.id);
+  if (list.some(x => x.id === id)) return false;
+  list.push({ id, flow, at: Date.now(), title: e.titleFr || e.title || '', source: e.source || e.domain || '',
+    url: e.url || null, p: e.jev.p[0], score: e.jev.score });
+  if (!dropTimer) dropTimer = setTimeout(() => { dropTimer = null;
+    try { fs.writeFileSync(droppedFile(), JSON.stringify(getDropped())); } catch { /* journal seul */ } }, 1000);
+  if (dropTimer.unref) dropTimer.unref();
+  return true;
+}
+function isNoise(e) {
+  if (String(process.env.JEV_DROP || '').toLowerCase() === 'off') return false;
+  if (!e || !e.jev || e.jev.d !== 'discard') return false;
+  if (String(e.id || '').startsWith('gnews-') && e.domain === 'space') return false;
+  return true;
+}
+/** Retire le bruit d'une liste (ne modifie pas la liste d'origine) ; flow = 'gdelt' | 'news'. */
+function dropNoise(events, flow) {
+  if (!Array.isArray(events)) return events;
+  let fresh = 0;
+  const out = events.filter(e => { if (!isNoise(e)) return true; if (noteDropped(e, flow)) fresh++; return false; });
+  // Journal seulement pour les nouveaux retraits (la liste des actualités est relue à chaque instantané)
+  if (fresh) console.log(`[jev-score] ${flow} : ${fresh} nouveaux retirés comme bruit (${events.length - out.length} au total)`);
+  return out;
+}
+function droppedReport() { return getDropped(); }
+function droppedHtml(d) {
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const days = Object.keys(d).sort().reverse();
+  return '<!doctype html><meta charset="utf-8"><title>OGMA — retirés par Jev</title><style>body{font:13px sans-serif;background:#0a0f16;color:#c8d8e8;margin:20px}'
+    + 'table{border-collapse:collapse;width:100%;margin-bottom:24px}td,th{border:1px solid #1a2a3a;padding:5px;text-align:left}a{color:#00d4ff}small{color:#7a9aaa}</style>'
+    + '<h2>Événements retirés comme bruit par Jev</h2><p>Retirés : avis « hors périmètre » (pertinence &lt; 30 %). Jamais retirés : à vérifier, analyses, spatial, événements sans score.</p>'
+    + days.map(day => '<h3>' + day + ' — ' + d[day].length + ' retirés</h3><table><tr><th>Flux</th><th>Titre</th><th>Source</th><th>Pertinence</th></tr>'
+      + d[day].slice().reverse().map(x => '<tr><td>' + (x.flow === 'news' ? 'actualité' : 'GDELT') + '</td><td>' + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.title) + '</a>' : esc(x.title))
+        + '</td><td><small>' + esc(x.source) + '</small></td><td>' + Math.round((x.p || 0) * 100) + ' %</td></tr>').join('') + '</table>').join('');
+}
+
 module.exports = {
-  attach, enabled, compact, CRITERIA, P_KEYS,
-  _reset: () => { cache = null; spend = null; try { fs.unlinkSync(spendFile()); } catch { /* absent */ } },
+  attach, enabled, compact, CRITERIA, P_KEYS, isNoise, dropNoise, droppedReport, droppedHtml,
+  _reset: () => { cache = null; spend = null; dropped = null; try { fs.unlinkSync(spendFile()); } catch { /* absent */ } try { fs.unlinkSync(droppedFile()); } catch { /* absent */ } },
 };
