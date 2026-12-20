@@ -8,11 +8,13 @@ const trackHistory = require('./track-history');
 // ── Config ────────────────────────────────────────────────────────────────
 const AISSTREAM_URL = 'wss://stream.aisstream.io/v0/stream';
 const CACHE_FILE    = path.join(process.env.CACHE_DIR || '/data', 'military-ships.json');
-// Dernière position AIS réellement reçue (lastAis) : au-delà de 24 h le front pâlit le navire,
-// au-delà de 7 jours il est retiré. lastSeen reste l'heure de chargement (compatibilité).
+// Dernière position AIS réellement reçue (lastAis) : au-delà de 24 h sans AIS, le navire est
+// retiré (décision du 20/12/2026 : une position ancienne induit en erreur ; une autre source
+// sera ajoutée pour les marines adverses). Une position non datée (ancien cache) est retirée
+// tout de suite. lastSeen reste l'heure de chargement (compatibilité).
 // Avant le 20/12/2026, le rechargement du cache remettait lastSeen à « maintenant » à chaque
 // redémarrage : des navires muets depuis longtemps restaient affichés comme actuels.
-const SHIP_EXPIRE   = 7 * 24 * 60 * 60 * 1000;   // 7 jours sans AIS → retiré
+const SHIP_EXPIRE   = 24 * 60 * 60 * 1000;   // 24 h sans AIS → retiré
 const RECONNECT_DELAY = 60_000;
 const TRAIL_MAX_PTS = 5;
 
@@ -125,7 +127,8 @@ function migrateAis(s) {
   s.aisBefore = s.aisBefore || (start ? start * 1000 : Date.now());
 }
 function aisAge(s) {
-  return Date.now() - (s.lastAis || s.aisBefore || s.lastSeen || Date.now());
+  if (!s.lastAis) return Infinity;            // position non datée : retirée
+  return Date.now() - s.lastAis;
 }
 let expiredSinceSave = 0;
 
