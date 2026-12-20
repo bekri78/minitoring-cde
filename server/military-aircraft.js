@@ -101,7 +101,6 @@ const CIVILIAN_CALLSIGN_RE = /^(CCA|CES|CSN|CHH|CXA|CSZ|CSC|CDG|DKH|HXA|CQH|GCR|
 const trails = new Map();
 
 function updateTrail(icao24, lon, lat) {
-  trackHistory.record('aircraft', icao24, lon, lat);   // historique 48 h (track-history.js)
   const entry = trails.get(icao24) || { positions: [], lastSeen: 0 };
   entry.positions.push({ lon, lat, ts: Date.now() });
   if (entry.positions.length > TRAIL_MAX_PTS) entry.positions.shift();
@@ -281,6 +280,43 @@ async function fetchMilSource(src) {
 let cache = { aircraft: [], count: 0, lastUpdate: null };
 let isFetching = false;
 
+// ── Vérification de couverture à la disparition d'un avion (track-history.js) ──
+// Quand un avion militaire disparaît entre deux passages, on regarde s'il y a des
+// avions civils captés autour de sa dernière position (adsb.lol, rayon 40 NM ≈ 75 km,
+// altitude comparable ou plus basse). Des civils captés → zone couverte → transpondeur
+// probablement coupé ; aucun → hors couverture probable. Au plus 8 vérifications par
+// passage, espacées d'1 s ; aucune si beaucoup de pistes disparaissent d'un coup
+// (raté de notre collecte). AIR_COVERAGE_CHECK=off pour désactiver.
+const COVERAGE_URL = 'https://api.adsb.lol/v2/lat/{lat}/lon/{lon}/dist/40';
+let prevAc = new Map();
+
+async function checkDisappeared(list) {
+  const cur = new Set(list.map(a => a.id));
+  const gone = [...prevAc.entries()].filter(([id]) => !cur.has(id));
+  const prevSize = prevAc.size;
+  prevAc = new Map(list.filter(a => a.lat != null && a.lon != null)
+    .map(a => [a.id, { lat: a.lat, lon: a.lon, altFt: a.altFt ?? null }]));
+  if (process.env.AIR_COVERAGE_CHECK === 'off' || !gone.length) return;
+  if (prevSize && list.length < prevSize * 0.5) {
+    console.log(`[mil-aircraft] couverture : ${gone.length} disparitions d'un coup, vérification ignorée (raté de collecte probable)`);
+    return;
+  }
+  for (const [id, p] of gone.slice(0, 8)) {
+    try {
+      const url = COVERAGE_URL.replace('{lat}', p.lat.toFixed(3)).replace('{lon}', p.lon.toFixed(3));
+      const j = await fetchJson('adsb.lol couverture', url);
+      const civils = (j.ac || []).filter(x => x && x.hex && String(x.hex).toLowerCase() !== id
+        && typeof x.alt_baro === 'number' && (p.altFt == null || x.alt_baro <= p.altFt + 5000)).length;
+      const code = civils >= 2 ? 6 : civils === 0 ? 7 : 0;
+      trackHistory.noteAirCoverage(id, code, civils);
+      console.log(`[mil-aircraft] couverture hex=${id} : ${civils} avion(s) civil(s) autour → ${code === 6 ? 'transpondeur coupé probable' : code === 7 ? 'hors couverture probable' : 'indéterminé'}`);
+    } catch (e) {
+      console.warn('[mil-aircraft] couverture :', e.message);
+    }
+    await new Promise(r => setTimeout(r, 1100));
+  }
+}
+
 // ── Fetch principal : toutes sources en parallèle + merge ─────────────────
 async function fetchMilitary() {
   if (isFetching) return;
@@ -337,6 +373,7 @@ async function fetchMilitary() {
     // ── Étape 3 : historique + classification activité
     const aircraft = Array.from(legacyMap.values()).map(ac => {
       updateHistory(ac);
+      trackHistory.record('aircraft', ac.id, ac.lon, ac.lat, undefined, ac.altFt);   // historique 48 h (track-history.js)
       const { activity, activity_confidence } = classifyActivity(ac);
       if (activity) {
         console.log(
@@ -361,6 +398,10 @@ async function fetchMilitary() {
       .join(' ');
 
     cache.aircraft   = aircraft;
+    if (aircraft.length) {
+      trackHistory.noteAirRun();
+      checkDisappeared(aircraft).catch(e => console.warn('[mil-aircraft] couverture :', e.message));   // non bloquant
+    }
     cache.count      = aircraft.length;
     cache.lastUpdate = new Date().toISOString();
     console.log(`[mil-aircraft] merged unique=${aircraft.length} countries: ${countryStr}`);

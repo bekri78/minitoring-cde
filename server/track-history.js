@@ -66,7 +66,7 @@ function km(a, b) {
 }
 
 /** Enregistre une position. Renvoie true si le point a été gardé. */
-function record(kind, id, lon, lat, tSec = now()) {
+function record(kind, id, lon, lat, tSec = now(), altFt = null) {
   const rule = RULES[kind];
   if (!rule || id == null) return false;
   lon = Number(lon); lat = Number(lat);
@@ -77,6 +77,7 @@ function record(kind, id, lon, lat, tSec = now()) {
   const key = String(id);
   let pts = map.get(key);
   const p = [tSec, r5(lon), r5(lat)];
+  if (kind === 'aircraft' && Number.isFinite(Number(altFt)) && altFt !== null) p.push(Math.round(Number(altFt)));
   if (!pts) {
     if (map.size >= MAX_IDS) return false;
     map.set(key, [p]); dirty = true; return true;
@@ -115,7 +116,9 @@ function get(kind, id) {
   if (!rule) return null;
   prune();
   const pts = store[kind].get(String(id)) || [];
-  return { kind, id: String(id), gapSec: rule.gapSec, hours: rule.keepSec / HOUR, points: pts.slice() };
+  const gaps = classifyGaps(kind, pts, String(id)).map(g => ({ from: g[0], to: g[1], code: g[2], label: GAP_LABELS[g[2]] }));
+  return { kind, id: String(id), gapSec: rule.gapSec, hours: rule.keepSec / HOUR,
+           points: pts.map(p => [p[0], p[1], p[2]]), gaps };
 }
 
 // ── Simplification (Douglas-Peucker par segment continu) ─────────────────
@@ -203,18 +206,174 @@ function bulk() {
     gapMin: { ship: RULES.ship.gapSec / 60, aircraft: RULES.aircraft.gapSec / 60 },
     hours:  { ship: RULES.ship.keepSec / HOUR, aircraft: RULES.aircraft.keepSec / HOUR },
     ship: {}, aircraft: {},
+    // Trous qualifiés : [débutMin, finMin, code] en minutes depuis `base` (codes : GAP_LABELS)
+    gapCodes: GAP_LABELS,
+    gaps: { ship: {}, aircraft: {} },
   };
   let n = 0;
   for (const kind of ['ship', 'aircraft']) {
     for (const [id, pts] of store[kind]) {
       if (pts.length < 2) continue;
       out[kind][id] = encode(simplify(pts, RULES[kind]), baseMin);
+      const g = classifyGaps(kind, pts, id);
+      if (g.length) out.gaps[kind][id] = g.map(x => [Math.round(x[0] / 60) - baseMin, Math.round(x[1] / 60) - baseMin, x[2]]);
       n++;
     }
   }
   out.count = n;
   return out;
 }
+
+// ── Qualification des trous ──────────────────────────────────────────────
+// Navires : OGMA reçoit le flux AIS de TOUS les bateaux (pas seulement militaires).
+//   On note, heure par heure, les cases de 0,5° (~55 km) où au moins un navire a émis.
+//   Pour un trou, on suit la ligne droite entre la disparition et la réapparition :
+//   si la zone était couverte la plupart des heures, la coupure est suspecte.
+// Avions : nos sources ne renvoient que les militaires, la couverture n'est pas
+//   mesurable ; on qualifie avec l'altitude avant et après le trou.
+// Dans les deux cas, un trou pendant lequel la collecte OGMA elle-même était
+// arrêtée (redémarrage, flux coupé) est signalé comme tel.
+const GAP_LABELS = {
+  0: 'Interruption de cause indéterminée',
+  1: 'Coupure AIS probable : d\u2019autres navires étaient reçus dans la zone',
+  2: 'Hors couverture probable : peu ou pas de navires reçus dans la zone',
+  3: 'Collecte OGMA interrompue pendant cette période',
+  4: 'Posé probable : avion bas avant et après',
+  5: 'Disparu en vol : transpondeur coupé ou hors couverture',
+  6: 'Transpondeur coupé probable : des avions civils étaient captés dans la zone',
+  7: 'Hors couverture probable : aucun avion civil capté dans la zone',
+};
+const COV_H      = 120;          // heures de couverture gardées (5 jours)
+const GLOBAL_KEY = -1;           // activité globale du flux AIS
+const LOW_FT     = 10000;        // ~3 000 m
+const cov = new Map();           // case → { last: heure, bits: Uint8Array(15) }
+let covStart = null;             // heure du premier relevé de couverture
+const airRuns = [];              // passages réussis du cron avions (secondes)
+let airStart = null;
+const airVerdicts = new Map();   // icao24 → [[tSec, code, nbCivils], …] (vérification à la disparition)
+
+function cellKey(lat, lon) {
+  return Math.floor((lat + 90) * 2) * 1000 + Math.floor((((lon + 180) % 360) + 360) % 360 * 2);
+}
+function covMark(key, h) {
+  let e = cov.get(key);
+  if (!e) { e = { last: h, bits: new Uint8Array(15) }; cov.set(key, e); e.bits[(h % COV_H) >> 3] |= 1 << (h % 8); return; }
+  if (h === e.last) return;
+  if (h > e.last) {
+    for (let x = e.last + 1; x < h && x <= e.last + COV_H; x++) e.bits[(x % COV_H) >> 3] &= ~(1 << (x % 8));
+    e.last = h;
+  } else if (e.last - h >= COV_H) return;
+  e.bits[(h % COV_H) >> 3] |= 1 << (h % 8);
+}
+function covHas(key, h) {
+  const e = cov.get(key);
+  if (!e || h > e.last || e.last - h >= COV_H) return false;
+  return !!(e.bits[(h % COV_H) >> 3] & (1 << (h % 8)));
+}
+
+/** Appelé pour CHAQUE position AIS reçue (tous navires) : très léger. */
+function noteAis(lon, lat, tSec = now()) {
+  const h = Math.floor(tSec / HOUR);
+  if (covStart === null) covStart = h;
+  covMark(GLOBAL_KEY, h);
+  covMark(cellKey(lat, lon), h);
+}
+
+/** Appelé à chaque passage réussi du cron des avions militaires. */
+function noteAirRun(tSec = now()) {
+  if (airStart === null) airStart = tSec;
+  airRuns.push(tSec);
+  const limit = tSec - RULES.aircraft.keepSec - HOUR;
+  while (airRuns.length && airRuns[0] < limit) airRuns.shift();
+}
+
+/** Résultat de la vérification « avions civils autour du point de disparition ». */
+function noteAirCoverage(id, code, civils, tSec = now()) {
+  const k = String(id);
+  const list = airVerdicts.get(k) || [];
+  list.push([tSec, code, civils]);
+  airVerdicts.set(k, list.slice(-10));
+  const limit = tSec - RULES.aircraft.keepSec - HOUR;
+  for (const [key, l] of airVerdicts) {
+    const kept = l.filter(v => v[0] >= limit);
+    if (kept.length) airVerdicts.set(key, kept); else airVerdicts.delete(key);
+  }
+}
+
+function covNear(lat, lon, h) {
+  for (let dy = -0.5; dy <= 0.5; dy += 0.5) {
+    for (let dx = -0.5; dx <= 0.5; dx += 0.5) {
+      const la = lat + dy;
+      if (la < -90 || la > 90) continue;
+      if (covHas(cellKey(la, lon + dx), h)) return true;
+    }
+  }
+  return false;
+}
+
+function classifyShipGap(a, b) {
+  const h0 = Math.floor(a[0] / HOUR) + 1, h1 = Math.floor(b[0] / HOUR) - 1;
+  if (covStart === null || h0 - 1 < covStart || h1 < h0) return 0;
+  let active = 0, covered = 0, total = 0;
+  for (let h = h0; h <= h1; h++) {
+    total++;
+    if (!covHas(GLOBAL_KEY, h)) continue;
+    active++;
+    const f = Math.min(1, Math.max(0, (h * HOUR + HOUR / 2 - a[0]) / (b[0] - a[0])));
+    if (covNear(a[2] + (b[2] - a[2]) * f, a[1] + (b[1] - a[1]) * f, h)) covered++;
+  }
+  if (active / total < 0.5) return 3;
+  const r = covered / active;
+  return r >= 0.6 ? 1 : r <= 0.3 ? 2 : 0;
+}
+
+function classifyAirGap(a, b, id) {
+  if (airStart !== null && a[0] >= airStart) {
+    const expected = (b[0] - a[0]) / 600 - 1;
+    if (expected >= 2) {
+      const done = airRuns.filter(t => t > a[0] && t < b[0]).length;
+      if (done / expected < 0.5) return 3;
+    }
+  }
+  const altA = a[3], altB = b[3];
+  if (altA != null && altA < LOW_FT && (altB == null || altB < LOW_FT)) return 4;
+  // Vérification faite au passage suivant la disparition (avions civils autour)
+  const v = (airVerdicts.get(String(id)) || []).find(x => x[0] > a[0] && x[0] <= a[0] + 30 * 60 && x[1]);
+  if (v) return v[1];
+  if (altA != null && altA >= LOW_FT) return 5;
+  return 0;
+}
+
+/** Liste des trous d'une piste : [[débutSec, finSec, code], …] */
+function classifyGaps(kind, pts, id) {
+  const rule = RULES[kind], out = [];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    if (b[0] - a[0] <= rule.gapSec) continue;
+    out.push([a[0], b[0], kind === 'ship' ? classifyShipGap(a, b) : classifyAirGap(a, b, id)]);
+  }
+  return out;
+}
+
+function saveCoverage() {
+  const j = { v: 1, covStart, airStart, airRuns, airVerdicts: [...airVerdicts], cells: [] };
+  for (const [k, e] of cov) j.cells.push([k, e.last, Buffer.from(e.bits).toString('base64')]);
+  const f = covFile();
+  fs.writeFileSync(f + '.tmp', JSON.stringify(j));
+  fs.renameSync(f + '.tmp', f);
+}
+function loadCoverage() {
+  try {
+    const j = JSON.parse(fs.readFileSync(covFile(), 'utf8'));
+    covStart = j.covStart ?? null; airStart = j.airStart ?? null;
+    airRuns.length = 0; (j.airRuns || []).forEach(t => airRuns.push(t));
+    airVerdicts.clear(); (j.airVerdicts || []).forEach(([k, l]) => airVerdicts.set(k, l));
+    for (const [k, last, b64] of j.cells || []) cov.set(k, { last, bits: new Uint8Array(Buffer.from(b64, 'base64')) });
+  } catch (e) {
+    if (e.code !== 'ENOENT') console.warn('[track-history] couverture illisible :', e.message);
+  }
+}
+const covFile = () => path.join(process.env.CACHE_DIR || '/data', 'track-coverage.json');
 
 // ── Persistance ──────────────────────────────────────────────────────────
 function ensureLoaded() {
@@ -224,17 +383,20 @@ function ensureLoaded() {
     const j = JSON.parse(fs.readFileSync(file(), 'utf8'));
     for (const kind of Object.keys(store)) {
       for (const [id, pts] of Object.entries(j[kind] || {})) {
-        if (Array.isArray(pts) && pts.length) store[kind].set(id, pts.filter(p => Array.isArray(p) && p.length === 3));
+        if (Array.isArray(pts) && pts.length) store[kind].set(id, pts.filter(p => Array.isArray(p) && p.length >= 3));
       }
     }
     prune();
+    loadCoverage();
     console.log(`[track-history] chargé : ${store.ship.size} navires, ${store.aircraft.size} avions`);
   } catch (e) {
     if (e.code !== 'ENOENT') console.warn('[track-history] lecture impossible :', e.message);
+    loadCoverage();
   }
 }
 
 function save() {
+  try { if (cov.size || airRuns.length || airVerdicts.size) saveCoverage(); } catch (e) { console.warn('[track-history] couverture non enregistrée :', e.message); }
   if (!dirty) return;
   prune();
   const j = { v: 1, savedAt: new Date().toISOString(), ship: {}, aircraft: {} };
@@ -264,6 +426,6 @@ function stats() {
   return { ships: store.ship.size, aircraft: store.aircraft.size, points: pts };
 }
 
-function _reset() { store.ship.clear(); store.aircraft.clear(); dirty = false; loaded = true; }
+function _reset() { store.ship.clear(); store.aircraft.clear(); cov.clear(); covStart = null; airRuns.length = 0; airStart = null; airVerdicts.clear(); dirty = false; loaded = true; }
 
-module.exports = { record, get, bulk, prune, save, start, stats, encode, decode, simplify, RULES, _reset, _load: () => { loaded = false; ensureLoaded(); } };
+module.exports = { record, noteAis, noteAirRun, noteAirCoverage, classifyGaps, GAP_LABELS, get, bulk, prune, save, start, stats, encode, decode, simplify, RULES, _reset, _load: () => { loaded = false; ensureLoaded(); } };

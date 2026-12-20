@@ -259,6 +259,7 @@ function wsConnect() {
       if (lon == null || lat == null) return;
       if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
       if (lat === 0 && lon === 0) return;
+      trackHistory.noteAis(lon, lat);   // couverture AIS (tous navires) : qualifie les trous des trajets
 
       // 1. Déjà confirmé militaire (ShipType=35 ou nom militaire) ?
       let meta2 = shipMeta.get(mmsi);

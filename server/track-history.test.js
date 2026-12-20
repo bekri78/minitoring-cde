@@ -92,3 +92,64 @@ test('bulk + enregistrement disque + rechargement', () => {
   th._load();
   assert.strictEqual(th.get('aircraft', '3b7f02').points.length, 2);
 });
+
+test('trou navire : coupure AIS probable si la zone restait couverte', () => {
+  th._reset();
+  const t0 = Math.floor(Date.now() / 1000) - 20 * H;
+  // Flux AIS actif partout sur la route pendant 12 h (autres navires)
+  for (let h = 0; h <= 12; h++) for (let x = 0; x <= 10; x++) th.noteAis(5 + x * 0.2, 43, t0 + h * H);
+  th.record('ship', 'A', 5, 43, t0);
+  th.record('ship', 'A', 7, 43, t0 + 10 * H);
+  const g = th.get('ship', 'A').gaps;
+  assert.strictEqual(g.length, 1);
+  assert.strictEqual(g[0].code, 1);
+});
+
+test('trou navire : hors couverture probable si personne n\'était reçu sur la route', () => {
+  th._reset();
+  const t0 = Math.floor(Date.now() / 1000) - 20 * H;
+  for (let h = 0; h <= 12; h++) th.noteAis(-30, 10, t0 + h * H);   // flux actif, mais ailleurs
+  th.noteAis(5, 43, t0);
+  th.record('ship', 'B', 5, 43, t0);
+  th.record('ship', 'B', 9, 40, t0 + 10 * H);
+  assert.strictEqual(th.get('ship', 'B').gaps[0].code, 2);
+});
+
+test('trou navire : collecte OGMA arrêtée', () => {
+  th._reset();
+  const t0 = Math.floor(Date.now() / 1000) - 20 * H;
+  th.noteAis(5, 43, t0); th.noteAis(5, 43, t0 + 10 * H);   // rien entre les deux
+  th.record('ship', 'C', 5, 43, t0);
+  th.record('ship', 'C', 6, 43, t0 + 10 * H);
+  assert.strictEqual(th.get('ship', 'C').gaps[0].code, 3);
+});
+
+test('trou avion : posé, disparu en vol, vérification par les civils', () => {
+  th._reset();
+  const t0 = Math.floor(Date.now() / 1000) - 10 * H;
+  for (let t = t0; t <= t0 + 6 * H; t += 600) th.noteAirRun(t);
+  th.record('aircraft', 'p1', 2, 48, t0, 3000);
+  th.record('aircraft', 'p1', 3, 48, t0 + 3 * H, 2500);
+  assert.strictEqual(th.get('aircraft', 'p1').gaps[0].code, 4);
+  th.record('aircraft', 'p2', 2, 48, t0, 30000);
+  th.record('aircraft', 'p2', 4, 46, t0 + 2 * H, 30000);
+  assert.strictEqual(th.get('aircraft', 'p2').gaps[0].code, 5);
+  th.record('aircraft', 'p3', 2, 48, t0, 30000);
+  th.noteAirCoverage('p3', 6, 14, t0 + 600);
+  th.record('aircraft', 'p3', 4, 46, t0 + 2 * H, 30000);
+  assert.strictEqual(th.get('aircraft', 'p3').gaps[0].code, 6);
+  const b = th.bulk();
+  assert.deepStrictEqual(b.gaps.aircraft.p3[0].slice(2), [6]);
+  assert.ok(b.gapCodes[6]);
+});
+
+test('couverture enregistrée puis rechargée', () => {
+  th._reset();
+  const t0 = Math.floor(Date.now() / 1000) - 5 * H;
+  for (let h = 0; h <= 6; h++) th.noteAis(5, 43, t0 + h * H);
+  th.record('ship', 'D', 5, 43, t0);
+  th.record('ship', 'D', 5.5, 43, t0 + 5 * H);
+  const before = th.get('ship', 'D').gaps[0].code;
+  th.save(); th._reset(); th._load();
+  assert.strictEqual(th.get('ship', 'D').gaps[0].code, before);
+});
