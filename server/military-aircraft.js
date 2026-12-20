@@ -7,7 +7,8 @@ const trackHistory = require('./track-history');
 // ── Sources globales /mil (retournent uniquement les militaires) ──────────
 // adsb.fi : réseau finlandais, meilleure couverture Baltique / Est-Europe / bordure russe
 const MIL_SOURCES = [
-  { name: 'airplanes.live', url: 'https://api.airplanes.live/v2/mil' },
+  // airplanes.live retiré le 20/12/2026 : l'API exige désormais une clé payante (25 $/mois au
+  // minimum) et refusait nos appels (403) depuis au moins le 13/12. adsb.fi + adsb.lol suffisent.
   { name: 'adsb.fi',        url: 'https://opendata.adsb.fi/api/v2/mil' },
   // adsb.lol : réseau ouvert (ODbL), même format ; remplace airplanes.live qui refuse les serveurs (403)
   { name: 'adsb.lol',       url: 'https://api.adsb.lol/v2/mil' },
