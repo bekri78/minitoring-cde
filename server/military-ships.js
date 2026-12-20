@@ -8,7 +8,11 @@ const trackHistory = require('./track-history');
 // ── Config ────────────────────────────────────────────────────────────────
 const AISSTREAM_URL = 'wss://stream.aisstream.io/v0/stream';
 const CACHE_FILE    = path.join(process.env.CACHE_DIR || '/data', 'military-ships.json');
-const SHIP_EXPIRE   = 4 * 60 * 60 * 1000;   // 4h sans signal → retiré
+// Dernière position AIS réellement reçue (lastAis) : au-delà de 24 h le front pâlit le navire,
+// au-delà de 7 jours il est retiré. lastSeen reste l'heure de chargement (compatibilité).
+// Avant le 20/12/2026, le rechargement du cache remettait lastSeen à « maintenant » à chaque
+// redémarrage : des navires muets depuis longtemps restaient affichés comme actuels.
+const SHIP_EXPIRE   = 7 * 24 * 60 * 60 * 1000;   // 7 jours sans AIS → retiré
 const RECONNECT_DELAY = 60_000;
 const TRAIL_MAX_PTS = 5;
 
@@ -93,13 +97,13 @@ function loadCache() {
 
     let loaded = 0;
     for (const s of all) {
-      if (s.milVerified) { s.lastSeen = Date.now(); ships.set(s.id, s); loaded++; }
+      if (s.milVerified) { s.lastSeen = Date.now(); migrateAis(s); ships.set(s.id, s); loaded++; }
     }
 
     // Fallback : si aucun navire n'a le flag milVerified (ancien format), charger tous
     if (loaded === 0 && all.length > 0) {
       console.log(`[military-ships] fallback — aucun milVerified, chargement de tous les navires`);
-      for (const s of all) { s.lastSeen = Date.now(); s.milVerified = true; ships.set(s.id, s); loaded++; }
+      for (const s of all) { s.lastSeen = Date.now(); s.milVerified = true; migrateAis(s); ships.set(s.id, s); loaded++; }
     }
 
     console.log(`[military-ships] cache chargé — ${loaded} navires vérifiés (${all.length - loaded} ignorés)`);
@@ -107,6 +111,23 @@ function loadCache() {
     console.log(`[military-ships] pas de cache disque — ${e.message}`);
   }
 }
+
+// Ancien cache sans lastAis : l'âge réel de la position est inconnu. On la date au plus tard
+// au début de l'enregistrement des trajets (aisBefore) : elle sera pâlie et expirera 7 jours après.
+// Si le navire a émis depuis le début de l'enregistrement des trajets, on reprend l'heure de son
+// dernier point ; sinon sa position est antérieure à ce début.
+function migrateAis(s) {
+  if (s.lastAis !== undefined) return;
+  const last = trackHistory.lastPointSec('ship', s.id);
+  if (last) { s.lastAis = last * 1000; return; }
+  s.lastAis = null;
+  const start = trackHistory.firstRecordSec();
+  s.aisBefore = s.aisBefore || (start ? start * 1000 : Date.now());
+}
+function aisAge(s) {
+  return Date.now() - (s.lastAis || s.aisBefore || s.lastSeen || Date.now());
+}
+let expiredSinceSave = 0;
 
 function saveCache() {
   try {
@@ -122,7 +143,7 @@ function saveCache() {
       const existing = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
       existingCount = existing?.ships?.length || 0;
     } catch { /* pas de fichier existant */ }
-    if (list.length < existingCount) {
+    if (list.length + expiredSinceSave < existingCount) {
       console.log(`[military-ships] saveCache ignoré — ${list.length} < ${existingCount} (existant)`);
       return;
     }
@@ -131,6 +152,7 @@ function saveCache() {
       ships:   list,
       savedAt: new Date().toISOString(),
     }));
+    expiredSinceSave = 0;
     console.log(`[military-ships] cache sauvegardé — ${list.length} navires`);
   } catch (e) { console.warn('[military-ships] saveCache:', e.message); }
 }
@@ -138,6 +160,7 @@ function saveCache() {
 // Sauvegarder proprement sur SIGTERM (Railway graceful shutdown)
 process.on('SIGTERM', () => {
   saveCache();
+  try { trackHistory.save(); } catch { /* rien */ }   // sinon process.exit coupe l'enregistrement des trajets
   process.exit(0);
 });
 
@@ -159,9 +182,8 @@ function isReceivingData() {
 function purgeOld() {
   // Ne purge que si le flux AIS est actif — conserve le dernier état connu sinon
   if (!isReceivingData()) return;
-  const cutoff = Date.now() - SHIP_EXPIRE;
   for (const [mmsi, s] of ships) {
-    if (s.lastSeen < cutoff) ships.delete(mmsi);
+    if (aisAge(s) > SHIP_EXPIRE) { ships.delete(mmsi); expiredSinceSave++; }
   }
 }
 
@@ -280,7 +302,7 @@ function wsConnect() {
           id: mmsi, name: meta2.name, callsign: meta2.callsign,
           country: meta2.country, color: meta2.color,
           lon, lat, cog: 0, sog: 0, heading: null,
-          lastSeen: Date.now(), trail: [],
+          lastSeen: Date.now(), lastAis: Date.now(), trail: [],
           milVerified: true,  // flag pour le cache — seuls ces navires sont rechargés
         };
         ships.set(mmsi, s);
@@ -291,6 +313,7 @@ function wsConnect() {
       s.sog      = pr.Sog ?? 0;
       s.heading  = pr.TrueHeading !== 511 ? pr.TrueHeading : null;
       s.lastSeen = Date.now();
+      s.lastAis  = Date.now();
       updateTrail(s, lon, lat);
     }
   });

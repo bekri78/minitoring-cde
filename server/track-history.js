@@ -420,6 +420,19 @@ function start() {
   process.once('SIGTERM', save);
 }
 
+/** Dernier point connu d'une piste (secondes) et début de l'enregistrement, toutes pistes. */
+function lastPointSec(kind, id) {
+  ensureLoaded();
+  const pts = store[kind] && store[kind].get(String(id));
+  return pts && pts.length ? pts[pts.length - 1][0] : null;
+}
+function firstRecordSec() {
+  ensureLoaded();
+  let first = null;
+  for (const kind of Object.keys(store)) for (const p of store[kind].values()) if (p.length && (first === null || p[0][0] < first)) first = p[0][0];
+  return first;
+}
+
 function stats() {
   let pts = 0;
   for (const kind of Object.keys(store)) for (const p of store[kind].values()) pts += p.length;
@@ -428,4 +441,4 @@ function stats() {
 
 function _reset() { store.ship.clear(); store.aircraft.clear(); cov.clear(); covStart = null; airRuns.length = 0; airStart = null; airVerdicts.clear(); dirty = false; loaded = true; }
 
-module.exports = { record, noteAis, noteAirRun, noteAirCoverage, classifyGaps, GAP_LABELS, get, bulk, prune, save, start, stats, encode, decode, simplify, RULES, _reset, _load: () => { loaded = false; ensureLoaded(); } };
+module.exports = { lastPointSec, firstRecordSec, record, noteAis, noteAirRun, noteAirCoverage, classifyGaps, GAP_LABELS, get, bulk, prune, save, start, stats, encode, decode, simplify, RULES, _reset, _load: () => { loaded = false; ensureLoaded(); } };

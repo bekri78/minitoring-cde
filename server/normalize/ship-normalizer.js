@@ -78,6 +78,8 @@ function normalizeShip(raw) {
     cog:       raw.cog ?? 0,
     sog:       raw.sog ?? 0,
     lastSeen:  raw.lastSeen || Date.now(),
+    lastAis:   raw.lastAis ?? null,             // dernière position AIS réellement reçue (ms)
+    aisBefore: raw.aisBefore ?? null,           // position non datée : reçue avant cette date (ms)
     trail:     raw.trail || [],
     // _raw carries source-specific data for rule evaluation
     _raw: {
