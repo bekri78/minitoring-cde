@@ -2,6 +2,7 @@
 
 const { updateHistory, purgeHistory, classifyActivity } = require('./airActivityDetector');
 const { fetchSources, mergeTracksByHex }               = require('./airFetcher');
+const trackHistory = require('./track-history');
 
 // ── Sources globales /mil (retournent uniquement les militaires) ──────────
 // adsb.fi : réseau finlandais, meilleure couverture Baltique / Est-Europe / bordure russe
@@ -100,6 +101,7 @@ const CIVILIAN_CALLSIGN_RE = /^(CCA|CES|CSN|CHH|CXA|CSZ|CSC|CDG|DKH|HXA|CQH|GCR|
 const trails = new Map();
 
 function updateTrail(icao24, lon, lat) {
+  trackHistory.record('aircraft', icao24, lon, lat);   // historique 48 h (track-history.js)
   const entry = trails.get(icao24) || { positions: [], lastSeen: 0 };
   entry.positions.push({ lon, lat, ts: Date.now() });
   if (entry.positions.length > TRAIL_MAX_PTS) entry.positions.shift();

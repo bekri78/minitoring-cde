@@ -3,6 +3,7 @@
 const WebSocket = require('ws');
 const path      = require('path');
 const fs        = require('fs');
+const trackHistory = require('./track-history');
 
 // ── Config ────────────────────────────────────────────────────────────────
 const AISSTREAM_URL = 'wss://stream.aisstream.io/v0/stream';
@@ -142,6 +143,7 @@ process.on('SIGTERM', () => {
 
 // ── Trail ─────────────────────────────────────────────────────────────────
 function updateTrail(ship, lon, lat) {
+  trackHistory.record('ship', ship.id, lon, lat);   // historique 5 jours (track-history.js)
   if (!ship.trail) ship.trail = [];
   const last = ship.trail[ship.trail.length - 1];
   if (last && Math.abs(last[0] - lon) < 0.001 && Math.abs(last[1] - lat) < 0.001) return;

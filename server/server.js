@@ -437,6 +437,18 @@ publicRouter.get('/ships/photo', async (req, res) => {
   res.set('Cache-Control', 'public, max-age=86400').json(out);
 });
 
+// Historique des positions (track-history.js) : navires 5 jours, avions 48 h
+//   ?kind=ship|aircraft&id=…  → trajet complet d'une piste
+//   sans id                   → tous les trajets simplifiés (fichier SharePoint du relais)
+publicRouter.get('/tracks/history', (req, res) => {
+  const th = require('./track-history');
+  const id = String(req.query.id || '').trim();
+  if (!id) return res.set('Cache-Control', 'no-store').json(th.bulk());
+  const kind = req.query.kind === 'aircraft' ? 'aircraft' : 'ship';
+  if (!/^[0-9a-zA-Z~_-]{3,16}$/.test(id)) return res.status(400).json({ ok: false, error: 'id invalide' });
+  res.set('Cache-Control', 'no-store').json({ ok: true, ...th.get(kind, id) });
+});
+
 publicRouter.get('/ships', (req, res) => {
   const c = getShipCache();
   const ships = c.ships || [];
@@ -1136,6 +1148,7 @@ app.listen(PORT, () => {
   fetchCopernicus().catch(err => console.error('[startup-copernicus]', err.message));
   fetchSpaceWeather().catch(err => console.error('[startup-spaceweather]', err.message));
   fetchMilitary().catch(err => console.error('[startup-military]', err.message));
+  require('./track-history').start();
   startMilitaryShips();
   fetchSignalMarkers().catch(err => console.error('[startup-signal-markers]', err.message));
   fetchWorldEvents().catch(err => console.error('[startup-world-events]', err.message));
