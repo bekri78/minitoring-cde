@@ -18,10 +18,10 @@ const path = require('path');
 
 const KEY = process.env.ANTHROPIC_API_KEY || '';
 const MODEL = process.env.ANTHROPIC_SHADOW_MODEL || 'claude-haiku-5-5';
-const HOURS = Number(process.env.AI_SHADOW_HOURS || 6);
+const HOURS = Number(process.env.AI_SHADOW_HOURS || (String(process.env.AI_PROVIDER || '').toLowerCase() === 'mistral' ? 24 : 6));
 const MAX_USD = Number(process.env.AI_SHADOW_MAX_USD || 0.30);
 const MAX_PER_TASK = Number(process.env.AI_SHADOW_MAX_PER_TASK || 60);
-const RUN = process.env.AI_SHADOW_RUN || '2';   // 2 : relance après correction du raisonnement
+const RUN = process.env.AI_SHADOW_RUN || (String(process.env.AI_PROVIDER || '').toLowerCase() === 'mistral' ? 'mistral-1' : '2');   // essai Mistral : nouvelle fenêtre
 const PRICE = { input: 0.10, output: 0.50 };             // $ par million de jetons (Haiku 5.5, < 100 k jetons)
 const EFFORT = process.env.AI_SHADOW_EFFORT || 'high';
 const MAX_OUT = Number(process.env.AI_SHADOW_MAX_TOKENS || 16000);   // raisonnement + réponse
@@ -136,7 +136,9 @@ function compareText(kind, dsText, hkText) {
   return { kind, texte_deepseek: clip(dsText, 220), texte_haiku: clip(hkText, 220) };
 }
 
-async function compare(task, body, dsCompletion, fetchImpl) {
+async function compare(task, body, dsCompletion, fetchImpl, rival = {}) {
+  const NAME = rival.name || 'deepseek';
+  const RP = rival.price || { input: 0.14, cached: 0.0028, output: 0.28 };
   if (!active(task)) return null;
   const s = loadState();
   if (!s.startedAt) s.startedAt = Date.now();
@@ -154,13 +156,14 @@ async function compare(task, body, dsCompletion, fetchImpl) {
     const cost = ((u.input_tokens || 0) * PRICE.input + (u.output_tokens || 0) * PRICE.output) / 1e6;
     s.usd += cost;
     const du = dsCompletion.usage || {};
-    const dsCost = (((du.prompt_tokens || 0) - (du.prompt_cache_hit_tokens || 0)) * 0.14 + (du.prompt_cache_hit_tokens || 0) * 0.0028 + (du.completion_tokens || 0) * 0.28) / 1e6;
+    const hit = du.prompt_cache_hit_tokens || du.prompt_tokens_details?.cached_tokens || 0;
+    const dsCost = (((du.prompt_tokens || 0) - hit) * RP.input + hit * RP.cached + (du.completion_tokens || 0) * RP.output) / 1e6;
     const cmp = /deduplication/i.test(sys) ? compareDedup(user, dsText, hkText)
       : /extract ONLY/i.test(sys) ? compareDoubts(user, dsText, hkText)
       : compareText(task, dsText, hkText);
     out = { task, model: r.model || MODEL, thinking, stop: r.stop_reason, ms: Date.now() - t0,
       haiku: { in: u.input_tokens || 0, out: u.output_tokens || 0, usd: Number(cost.toFixed(6)) },
-      deepseek: { in: du.prompt_tokens || 0, out: du.completion_tokens || 0, usd: Number(dsCost.toFixed(6)) },
+      [NAME]: { in: du.prompt_tokens || 0, out: du.completion_tokens || 0, usd: Number(dsCost.toFixed(6)) },
       ...cmp, total_usd: Number(s.usd.toFixed(4)) };
     if (cmp.unreadable) out.debut_reponse = clip(cmp.unreadable === 'haiku' ? hkText : dsText, 200);   // pour comprendre l'échec
     const st = s.stats[cmp.kind] = s.stats[cmp.kind] || { n: 0, agreeSum: 0, hkUsd: 0, dsUsd: 0 };

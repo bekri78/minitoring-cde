@@ -5,11 +5,18 @@ const path = require('path');
 const crypto = require('crypto');
 const shadow = require('./ai-shadow');
 const anthropic = require('./ai-anthropic');
+const mistral = require('./ai-mistral');
 
 // Fournisseur d'IA : Anthropic (Claude Haiku) dès que ANTHROPIC_API_KEY est définie,
 // sauf AI_PROVIDER=deepseek. Plus aucune donnée n'est alors envoyée à DeepSeek.
 const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
-const PROVIDER = (process.env.AI_PROVIDER || (ANTHROPIC_KEY ? 'anthropic' : 'deepseek')).toLowerCase();
+const MISTRAL_KEY = (process.env.MISTRAL_API_KEY || '').trim();
+// AI_PROVIDER=mistral (avec MISTRAL_API_KEY) : Mistral 5 Nano en principal, Haiku en secours.
+const PROVIDER = (() => {
+  const p = (process.env.AI_PROVIDER || (ANTHROPIC_KEY ? 'anthropic' : 'deepseek')).toLowerCase();
+  if (p === 'mistral' && !MISTRAL_KEY) { console.warn('[ai-usage] AI_PROVIDER=mistral sans MISTRAL_API_KEY : Haiku conservé'); return ANTHROPIC_KEY ? 'anthropic' : 'deepseek'; }
+  return p;
+})();
 // Effort de raisonnement Haiku par tâche : « high » partout, 24 h/24 (décision du 12/11).
 // Mesuré le 12/11 : ~0,64 $/jour ; plafond de sécurité 0,70 $/jour (≈ 20 €/mois au maximum).
 // Pour réduire le coût : doublons en « low » (≈ -40 %), ex. ANTHROPIC_EFFORT_BY_TASK.
@@ -36,7 +43,7 @@ const REASONING_EFFORT_BY_TASK = Object.fromEntries(String(process.env.AI_REASON
   ?? 'rss:max,signals:max,filter-translation:high').split(',').map(x => x.split(':').map(y => y.trim())).filter(x => x[0] && x[1]));
 const REASONING_EFFORT = process.env.AI_REASONING_EFFORT || 'high';   // tâche non listée ci-dessus
 const effortFor = task => REASONING_EFFORT_BY_TASK[task] || REASONING_EFFORT;
-const DAILY_BUDGET_USD = Number(process.env.AI_DAILY_BUDGET_USD || (PROVIDER === 'anthropic' ? 0.70 : 0.13));
+const DAILY_BUDGET_USD = Number(process.env.AI_DAILY_BUDGET_USD || (PROVIDER === 'anthropic' || PROVIDER === 'mistral' ? 0.70 : 0.13));
 const REASONING_EXTRA_TOKENS = 8000;              // place réservée au raisonnement en plus de la réponse
 
 const spend = { day: '', usd: 0, loaded: false };
@@ -104,8 +111,37 @@ function createAnthropicClient(task) {
   } } } };
 }
 
+// Client Mistral (Mistral 5 Nano) : en cas d'échec, la même demande part chez Haiku.
+function createMistralClient(task) {
+  const fallback = ANTHROPIC_KEY ? createAnthropicClient(task) : null;
+  return { chat: { completions: { create: async (rawBody, options) => {
+    const { ogReasoning, ...body } = rawBody || {};
+    const key = ogReasoning === false ? task + '-dedup' : task;
+    let completion;
+    try {
+      completion = await mistral.chat(MISTRAL_KEY, body, { timeoutMs: Math.max(options?.timeout || 0, 120000) });
+      const usd = mistral.costOf(completion.usage);
+      addSpend(usd);
+      const choice = completion.choices?.[0];
+      console.log('[ai-usage]', JSON.stringify({ task: key, provider: 'mistral', model: completion.model || mistral.MODEL,
+        prompt_tokens: completion.usage?.prompt_tokens || 0, completion_tokens: completion.usage?.completion_tokens || 0,
+        cost_usd: Number(usd.toFixed(6)), day_usd: Number(todaySpend().toFixed(4)) }));
+      if (choice?.finish_reason === 'length') { const e = new Error('réponse Mistral tronquée'); e.status = 422; throw e; }
+      if (!String(choice?.message?.content || '').trim()) { const e = new Error('réponse Mistral vide'); e.status = 422; throw e; }
+    } catch (err) {
+      if (!fallback) throw err;
+      console.warn('[ai-usage] Mistral en échec (' + String(err.message).slice(0, 120) + '), Haiku en secours pour ' + key);
+      return fallback.chat.completions.create(rawBody, options);
+    }
+    // Essai comparatif : la même demande rejouée chez Claude Haiku pendant quelques heures (ai-shadow.js)
+    if (shadow.active(task)) shadow.compare(task, body, completion, undefined, { name: 'mistral', price: mistral.PRICE }).catch(() => {});
+    return completion;
+  } } } };
+}
+
 function createDeepSeekClient(OpenAI, apiKey, task) {
   if (PROVIDER === 'anthropic') return createAnthropicClient(task);
+  if (PROVIDER === 'mistral') return createMistralClient(task);
   const client = new OpenAI({ apiKey, baseURL: 'https://api.deepseek.com/v1', maxRetries: 0 });
   const create = client.chat.completions.create.bind(client.chat.completions);
   const call = async (body, options, thinking) => {
